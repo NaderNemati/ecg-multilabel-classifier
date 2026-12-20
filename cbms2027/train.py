@@ -4,6 +4,7 @@ from collections import Counter
 import hashlib
 import json
 import random
+import time
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -164,14 +165,27 @@ def main():
         history=state["history"]
         # Restart seeds per epoch; worker state is not bitwise replayed.
     for e in range(start,c["epochs"]+1):
+        if device.type == "cuda":
+            torch.cuda.reset_peak_memory_stats(device)
+            torch.cuda.synchronize(device)
+        tick=time.perf_counter()
         train_loss,_,_,aug=epoch(model,loaders[0],optim,device,c["loss"],weight,amp)
+        if device.type == "cuda": torch.cuda.synchronize(device)
+        train_seconds=time.perf_counter()-tick
+        tick=time.perf_counter()
         val_loss,y,z,_=epoch(model,loaders[1],None,device,c["loss"],weight,amp)
+        if device.type == "cuda": torch.cuda.synchronize(device)
+        val_seconds=time.perf_counter()-tick
         m=scores(y,sigmoid(z),labels)
         score=m["macro_ap"]
         if score is None:
             if not a.smoke: raise ValueError("No validation class has positives and negatives")
             score=-val_loss
-        record=dict(epoch=e,train_loss=train_loss,val_loss=val_loss,val_macro_ap=m["macro_ap"],augmentation=aug)
+        record=dict(epoch=e,train_loss=train_loss,val_loss=val_loss,val_macro_ap=m["macro_ap"],augmentation=aug,
+                    train_seconds=train_seconds,val_seconds=val_seconds,
+                    train_records_per_second=len(tr)/max(train_seconds,1e-9),
+                    gpu_peak_allocated_gib=(torch.cuda.max_memory_allocated(device)/1024**3 if device.type=="cuda" else None),
+                    gpu_peak_reserved_gib=(torch.cuda.max_memory_reserved(device)/1024**3 if device.type=="cuda" else None))
         history.append(record); print(json.dumps(record),flush=True)
         if score>best:
             best=score; stale=0
