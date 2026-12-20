@@ -15,7 +15,7 @@ if [[ -n "${ECG_CPU_ENV:-}" ]]; then source "$ECG_CPU_ENV/bin/activate"; fi
 : "${ECG_ROOT:?set ECG_ROOT}"
 : "${DATASET:?set DATASET}"
 : "${PREP_OUT:?set PREP_OUT}"
-raw="$ECG_ROOT/raw/cinc2021"
+raw="${CINC_RAW:-$ECG_ROOT/raw/cinc2021}"
 if [[ "$DATASET" == sph ]]; then raw="$ECG_ROOT/raw/sph"; fi
 args=(--raw "$raw" --out "$PREP_OUT" --dataset "$DATASET")
 if [[ -n "${LIMIT:-}" ]]; then args+=(--limit "$LIMIT"); fi
