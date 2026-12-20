@@ -16,6 +16,7 @@ class StarPCConfig:
     max_rr_relative_change: float = 0.10
     max_rr_ratio_change: float = 0.10
     max_attempts: int = 8
+    preserve_edges: bool = False
 
 
 def star_pc(ecg, fs, r_peaks, rng, config=StarPCConfig()):
@@ -81,7 +82,12 @@ def star_pc(ecg, fs, r_peaks, rng, config=StarPCConfig()):
         distance = np.min(np.abs(t[:,None]-q[None,:]), axis=1)
         ramp = np.clip((distance-guard)/guard, 0, 1)
         gain = 1 + (gain-1)*(.5-.5*np.cos(np.pi*ramp))
+        if c.preserve_edges:
+            gain[(t < p[0]) | (t > p[-1])] = 1.
         y = np.stack([np.interp(warp,t,lead) for lead in x])*gain
+        if c.preserve_edges:
+            y[:, :p[0]] = x[:, :p[0]]
+            y[:, p[-1]+1:] = x[:, p[-1]+1:]
         return y.astype(np.result_type(x.dtype,np.float32)), {
             "accepted": True, "attempts": attempt,
             "max_rr_relative_change": float(rel),
@@ -90,3 +96,4 @@ def star_pc(ecg, fs, r_peaks, rng, config=StarPCConfig()):
             "output_r_peaks": q.tolist(),
             "qrs_guard_samples": guard}
     return reject("constraint_rejection")
+
