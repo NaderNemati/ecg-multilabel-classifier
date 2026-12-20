@@ -79,6 +79,12 @@ def challenge_read(header):
     import wfdb
     r = wfdb.rdheader(str(header.with_suffix("")))
     mat = header.with_suffix(".mat")
+    # Explicit, release-specific exception: never infer a signal from a similar name.
+    if header.name == "S23074.hea" and header.parent.name == "g13" and header.parent.parent.name == "ningbo":
+        expected = "JS23074.mat"
+        if r.record_name not in {"S23074", "JS23074"} or len(r.file_name) != 12 or set(r.file_name) != {expected}:
+            raise ValueError("Ningbo S23074 header does not explicitly identify JS23074.mat; quarantine pair")
+        mat = header.with_name(expected)
     x = calibrate(loadmat(mat)["val"], r.sig_name, r.adc_gain, r.baseline, r.units)
     if r.sig_len != x.shape[1]:
         raise ValueError("Header and signal lengths differ")
@@ -153,6 +159,7 @@ def prepare(raw, out, dataset, limit=None):
                     raise ValueError("Duplicate header record ID")
                 seen.add(record)
                 x, fs, age, gender, labels, mat = challenge_read(header)
+                record = mat.stem
                 # Record IDs are NOT asserted to be patient identifiers.
                 add(record, x, fs, age, gender, labels, "SNOMED", mat)
             except Exception as e:
