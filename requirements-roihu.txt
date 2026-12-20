@@ -1,0 +1,5 @@
+# Use CSC's python-pytorch module for torch, numpy, scipy, sklearn and pandas.
+# Install these only if missing in a GPU-architecture compatible environment:
+neurokit2
+h5py
+PyYAML
