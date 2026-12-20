@@ -17,6 +17,9 @@ EXPECTED = {"ptb": 516, "ptb-xl": 21837, "cpsc_2018": 6877,
             "cpsc_2018_extra": 3453, "georgia": 10344,
             "chapman_shaoxing": 10247, "ningbo": 34905}
 LOCAL = threading.local()
+# The published 1.0.3 checksum manifest contains this exact spelling mismatch.
+NINGBO_HEADER = "training/ningbo/g13/S23074"
+NINGBO_SIGNAL = "training/ningbo/g13/JS23074"
 
 def inventory(lines, datasets):
     result = {d: {} for d in datasets}
@@ -39,8 +42,13 @@ def inventory(lines, datasets):
     for dataset, files in result.items():
         headers = {str(PurePosixPath(p).with_suffix("")) for p in files if p.endswith(".hea")}
         signals = {str(PurePosixPath(p).with_suffix("")) for p in files if p.endswith(".mat")}
-        if headers != signals or len(headers) != EXPECTED[dataset]:
-            raise ValueError(f"{dataset}: expected {EXPECTED[dataset]} paired records, got {len(headers)} headers and {len(signals)} signals. Check release manifest format.")
+        header_only, signal_only = headers-signals, signals-headers
+        known_alias = (dataset == "ningbo" and header_only == {NINGBO_HEADER}
+                       and signal_only == {NINGBO_SIGNAL})
+        if len(headers) != EXPECTED[dataset] or len(signals) != EXPECTED[dataset] or (headers != signals and not known_alias):
+            raise ValueError(f"{dataset}: expected {EXPECTED[dataset]} paired records, got {len(headers)} headers and {len(signals)} signals; unmatched headers={sorted(header_only)[:10]}, unmatched signals={sorted(signal_only)[:10]}")
+        if known_alias:
+            print("Ningbo: published S23074.hea / JS23074.mat anomaly; downloading both unchanged. Header reference must be validated during preprocessing.", flush=True)
     return result
 
 def sha(path):
@@ -83,12 +91,15 @@ def get(root, rel, checksum=None):
                 raise
             time.sleep(2**attempt)
 
-def download(root, datasets, workers):
+def download(root, datasets, workers, reuse_metadata=False):
     root = Path(root).resolve()
     root.mkdir(parents=True, exist_ok=True)
     # Re-download the small release metadata to avoid trusting partial old copies.
     for name in ("SHA256SUMS.txt", "LICENSE.txt", "RECORDS"):
-        print(name, get(root, name), flush=True)
+        if reuse_metadata and (root / name).is_file() and (root / name).stat().st_size:
+            print(name, "existing release metadata", flush=True)
+        else:
+            print(name, get(root, name), flush=True)
     files = inventory((root / "SHA256SUMS.txt").read_text().splitlines(), datasets)
     for dataset, entries in files.items():
         print(f"START {dataset}: {len(entries)} signal/header files", flush=True)
@@ -109,8 +120,9 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--workers", type=int, default=8, choices=range(1, 17))
     p.add_argument("--datasets", nargs="+", choices=list(EXPECTED), default=list(EXPECTED))
+    p.add_argument("--reuse-metadata", action="store_true", help="Reuse previously downloaded release metadata; inventory counts are still checked")
     args = p.parse_args()
-    download(args.out, args.datasets, args.workers)
+    download(args.out, args.datasets, args.workers, args.reuse_metadata)
 
 if __name__ == "__main__":
     main()
