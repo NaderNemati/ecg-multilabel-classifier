@@ -17,5 +17,14 @@ class HttpInventory(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inventory(lines + [lines[0]], ["ptb"])
 
+    def test_exact_known_ningbo_alias(self):
+        h = "a" * 64
+        lines = [f"{h} training/ningbo/g13/S23074.hea",
+                 f"{h} training/ningbo/g13/JS23074.mat"]
+        with patch("cbms2027.download_cinc_https.EXPECTED", {"ningbo": 1}):
+            self.assertEqual(len(inventory(lines, ["ningbo"])["ningbo"]), 2)
+            with self.assertRaises(ValueError):
+                inventory([lines[0], lines[1].replace("JS23074", "JS23075")], ["ningbo"])
+
 if __name__ == "__main__":
     unittest.main()
