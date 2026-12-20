@@ -1,0 +1,3 @@
+augmentation: star
+loss: bce
+normalization: none
