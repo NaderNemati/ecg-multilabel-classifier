@@ -1,0 +1,4 @@
+augmentation: star
+loss: bce
+epochs: 5
+patience: 5

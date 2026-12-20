@@ -1,0 +1,3 @@
+augmentation: none
+loss: bce
+normalization: none

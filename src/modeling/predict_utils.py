@@ -47,13 +47,11 @@ class Predicting(object):
         self.model = resnet18(in_channel=channels,
                          out_channel=len(self.args.labels))
 
-        # Consider the GPU or CPU condition
-        if torch.cuda.is_available():
-            if self.device_count > 1:
-                self.model = torch.nn.DataParallel(self.model)
-                self.model.module.load_state_dict(torch.load(self.args.model_path))
-        else:
-            self.model.load_state_dict(torch.load(self.args.model_path, map_location=self.device))
+        # Always load checkpoint, including the single-GPU case.
+        state_dict = torch.load(self.args.model_path, map_location="cpu")
+        self.model.load_state_dict(state_dict, strict=True)
+        if self.device_count > 1 and self.device.type == "cuda":
+            self.model = torch.nn.DataParallel(self.model)
 
         self.sigmoid = nn.Sigmoid()
         self.sigmoid.to(self.device)
@@ -188,3 +186,4 @@ class Predicting(object):
         with open(output_file, 'w') as file:
             file.write(recording_string + '\n' + class_string + '\n' + label_string + '\n' + score_string + '\n')
            
+

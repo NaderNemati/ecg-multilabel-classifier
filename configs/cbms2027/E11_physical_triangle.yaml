@@ -1,0 +1,3 @@
+augmentation: triangle
+loss: bce
+normalization: none

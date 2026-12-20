@@ -1,0 +1,2 @@
+augmentation: star_pc
+loss: weighted_bce

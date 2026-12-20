@@ -231,3 +231,10 @@ All augmentations are configurable via YAMLs. Keep evaluation strictly augmentat
 
 
 
+
+
+## CBMS 2027 research pipeline
+
+The research branch includes the independent `cbms2027` runner, preserving the
+legacy entry points for historical comparisons. See
+[Roihu deployment and experiments](docs/ROIHU_CBMS2027.md).

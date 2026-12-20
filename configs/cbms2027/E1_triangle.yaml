@@ -1,0 +1,2 @@
+augmentation: triangle
+loss: bce

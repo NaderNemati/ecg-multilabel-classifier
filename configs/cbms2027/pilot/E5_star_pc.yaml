@@ -1,0 +1,4 @@
+augmentation: star_pc
+loss: bce
+epochs: 5
+patience: 5
