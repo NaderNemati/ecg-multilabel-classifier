@@ -38,3 +38,15 @@ for Challenge sources, AHA/SNOMED crosswalk (the original mapping CSV is current
 absent from its expected repository path), label coverage and duplicate audits
 must be completed before building the final training manifest. Tests are synthetic;
 real-file and morphology checks on Roihu remain required.
+
+## Retrieved historical crosswalk
+
+The related UTU Health Research repository contains the historical mapping at
+https://github.com/UTU-Health-Research/ecg-transfer-learning/blob/main/data/AHA_SNOMED_mapping.csv
+(Git blob 1c826b61b032df8703ddc7d646bd03f87a60fcf0 when inspected). The official
+Challenge 2021 scored and unscored SNOMED dictionaries are in
+https://github.com/physionetchallenges/evaluation-2021 . Download and retain their
+versions or checksums with the study metadata. Review the historical mapping
+against the SPH code dictionary including modifier-specific rows. It is not a
+coverage declaration and does not include sinus rhythm; do not infer sinus
+rhythm from normal ECG or train a label imputer on held-out data.
