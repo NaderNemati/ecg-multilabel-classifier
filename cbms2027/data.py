@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 from scipy.io import loadmat
 from .augment import augment, resample
+from .adaptive_augmentation import class_aware_probabilities
 
 def read_signal(path):
     suffix = Path(path).suffix.lower()
@@ -44,6 +45,16 @@ class ECGDataset:
         self.config = config
         self.training = training
         self.rng = None
+        policy = config.get("augmentation_policy", "fixed")
+        if policy not in {"fixed", "class_aware"}:
+            raise ValueError("Unknown augmentation policy")
+        self.probabilities = None
+        if training and policy == "class_aware":
+            self.probabilities = class_aware_probabilities(
+                self.targets, config["probability"],
+                config.get("rarity_power", .5),
+                config.get("rarity_max_multiplier", 3.),
+                config.get("rarity_probability_cap", .9))
     def __len__(self): return len(self.rows)
     def __getitem__(self, i):
         import torch
@@ -60,7 +71,8 @@ class ECGDataset:
             x = x[:,start:start+width]
         status = "not_selected"
         if self.training:
-            x,status = augment(x,fs,c["augmentation"],self.rng,c["probability"],c["time_strength"],c["amplitude_strength"])
+            prob = c["probability"] if self.probabilities is None else float(self.probabilities[i])
+            x,status = augment(x,fs,c["augmentation"],self.rng,prob,c["time_strength"],c["amplitude_strength"])
         x = normalize(x,c["normalization"])
         if x.shape[1] < width:
             n = width-x.shape[1]
