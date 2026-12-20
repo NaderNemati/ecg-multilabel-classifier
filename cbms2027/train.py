@@ -107,6 +107,7 @@ def main():
     p.add_argument("--require-gpu",action="store_true")
     p.add_argument("--resume",action="store_true")
     p.add_argument("--allow-exploratory",action="store_true")
+    p.add_argument("--labels-file",help="JSON array of predeclared common SNOMED labels")
     a=p.parse_args()
     c=DEFAULTS|(yaml.safe_load(Path(a.config).read_text()) or {})
     if c["loss"] not in {"bce","weighted_bce","asl"}: raise ValueError("Invalid loss")
@@ -117,6 +118,11 @@ def main():
     if a.require_gpu and device.type!="cuda": raise RuntimeError("CUDA unavailable")
     amp=device.type=="cuda" and c["bf16"] and torch.cuda.is_bf16_supported()
     df,labels=load_manifest(a.manifest)
+    if a.labels_file:
+        selected=json.loads(Path(a.labels_file).read_text())
+        if not selected or len(set(selected))!=len(selected) or not set(selected).issubset(labels):
+            raise ValueError("Invalid common label set")
+        labels=selected
     exploratory = ("group_is_record" not in df or df.group_is_record.astype(str).str.lower().isin(["true","1"]).any()
                    or "annotation_assumed_complete" not in df or df.annotation_assumed_complete.astype(str).str.lower().isin(["true","1"]).any())
     if exploratory and not (a.smoke or a.allow_exploratory):

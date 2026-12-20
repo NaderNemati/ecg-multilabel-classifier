@@ -22,4 +22,5 @@ args=(--manifest "$MANIFEST" --config "$CONFIG" --protocol "$PROTOCOL" --fold "$
 if [[ "${SMOKE:-0}" == 1 ]]; then args+=(--smoke); fi
 if [[ "${RESUME:-0}" == 1 ]]; then args+=(--resume); fi
 if [[ "${EXPLORATORY:-0}" == 1 ]]; then args+=(--allow-exploratory); fi
+if [[ -n "${LABELS_FILE:-}" ]]; then args+=(--labels-file "$LABELS_FILE"); fi
 srun python -m cbms2027.train "${args[@]}"

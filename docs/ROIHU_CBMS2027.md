@@ -116,8 +116,8 @@ must be reviewed.
 python -m cbms2027.aggregate --root "$RUN_ROOT" --output "$RUN_ROOT/summary.csv"
 ```
 
-For paper, predeclare common evaluable labels; compare identical fold sets and
+For paper, predeclare common evaluable labels (JSON array, export LABELS_FILE to Slurm); compare identical fold sets and
 report per-source/class support, paired patient-bootstrap CIs, seed variability
 and missing label assumptions. Aggregate is descriptive, not a significance
 test. Challenge score, clinical delineation, cross-source duplicate checking and
-paired uncertainty analysis are not yet integrated.
+complete pooled multi-fold uncertainty analysis are not yet integrated. Matched, non-exploratory individual fold comparisons can use python -m cbms2027.paired --baseline BASE_RUN --candidate NEW_RUN --output paired.json. ECE and Brier scores are reported; ECE uses 10 equal-width probability bins.

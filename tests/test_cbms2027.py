@@ -1,4 +1,5 @@
 import tempfile
+import json
 import unittest
 from pathlib import Path
 import numpy as np
@@ -8,6 +9,7 @@ from cbms2027.manifest import build, assign_folds, split
 from cbms2027.data import read_signal, normalize
 from cbms2027.augment import original_star,resample
 from cbms2027.metrics import scores,fit_thresholds
+from cbms2027.paired import bootstrap
 
 class CBMS(unittest.TestCase):
     def test_build_repeated_csv_and_unknown(self):
@@ -43,6 +45,20 @@ class CBMS(unittest.TestCase):
         self.assertEqual(m["macro_ap"],1.)
         self.assertIsNone(m["per_class"]["b"]["auc"])
         self.assertEqual(fit_thresholds(y,p)[1],.5)
+    def test_paired_bootstrap(self):
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d)/"base"; candidate=Path(d)/"candidate"
+            y=np.array([[i%2] for i in range(20)])
+            df=pd.DataFrame(dict(record_id=[f"r{i}" for i in range(20)],source=["a"]*20,patient_id=[f"p{i}" for i in range(20)],**{"123":y[:,0]}))
+            meta=dict(manifest_sha256="x",protocol="loso",fold=0,seed=123,labels=["123"],smoke=False,exploratory=False)
+            for path,z in [(base,-(2*y-1)*3),(candidate,(2*y-1)*3)]:
+                path.mkdir()
+                (path/"run.json").write_text(json.dumps(meta))
+                df.to_csv(path/"test_records.csv",index=False)
+                np.savez(path/"test_predictions.npz",y=y,logits=z,labels=np.array(["123"]),records=df.record_id.to_numpy(dtype=str))
+            result=bootstrap(base,candidate,iterations=20)
+            self.assertGreater(result["delta_macro_ap"],0)
+            self.assertEqual(result["valid_replicates"],20)
     def test_loso_groups(self):
         df=pd.DataFrame([dict(source=s,patient_id=str(i//2),**{"123":i%2}) for s in ["a","b","c"] for i in range(20)])
         tr,va,te=split(df,["123"],"loso",1)
