@@ -1,0 +1,7 @@
+augmentation: star_pc_v2
+normalization: none
+loss: bce
+augmentation_policy: class_aware
+rarity_power: 0.5
+rarity_max_multiplier: 3.0
+rarity_probability_cap: 0.9
