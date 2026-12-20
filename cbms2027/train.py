@@ -124,7 +124,9 @@ def main():
             raise ValueError("Invalid common label set")
         labels=selected
     exploratory = ("group_is_record" not in df or df.group_is_record.astype(str).str.lower().isin(["true","1"]).any()
-                   or "annotation_assumed_complete" not in df or df.annotation_assumed_complete.astype(str).str.lower().isin(["true","1"]).any())
+                   or "annotation_assumed_complete" not in df or df.annotation_assumed_complete.astype(str).str.lower().isin(["true","1"]).any()
+                   or "candidate_negative_policy" in df
+                   or ("study_stage" in df and df.study_stage.eq("engineering_pilot").any()))
     if exploratory and not (a.smoke or a.allow_exploratory):
         raise ValueError("Unverified groups or annotation coverage: use --allow-exploratory only for non-publication pilot runs")
     if c["normalization"]=="none" and set(df.units)!={"mv"}:
