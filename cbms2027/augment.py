@@ -66,9 +66,10 @@ def augment(x, fs, mode, rng, probability=.5, time_strength=.08, amplitude_stren
     if mode == "star":
         y, accepted = original_star(x,p,rng)
         return y, "accepted" if accepted else "peak_rejection"
-    if mode not in {"star_pc","star_pc_time","star_pc_amplitude"}:
+    if mode not in {"star_pc","star_pc_time","star_pc_amplitude","star_pc_v2"}:
         raise ValueError(mode)
     c = StarPCConfig(time_strength=0 if mode=="star_pc_amplitude" else time_strength,
-                     amplitude_strength=0 if mode=="star_pc_time" else amplitude_strength)
+                     amplitude_strength=0 if mode=="star_pc_time" else amplitude_strength,
+                     preserve_edges=mode=="star_pc_v2")
     y, audit = star_pc(x, fs, p, rng, c)
     return y, "accepted" if audit["accepted"] else audit["reason"]
