@@ -6,6 +6,9 @@ participant submissions, papers or the unused INCART dataset.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import fcntl
+import json
+import random
 from pathlib import Path, PurePosixPath
 import re
 import threading
@@ -89,31 +92,93 @@ def get(root, rel, checksum=None):
         except Exception:
             if attempt == 4:
                 raise
-            time.sleep(2**attempt)
+            time.sleep(min(60, 2**attempt) + random.random())
 
-def download(root, datasets, workers, reuse_metadata=False):
+def _attempt(root, item):
+    rel, checksum = item
+    try:
+        return rel, checksum, get(root, rel, checksum), ""
+    except Exception as exc:
+        return rel, checksum, "failed", f"{type(exc).__name__}: {exc}"
+
+
+def _write_status(path, status):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(status, indent=2))
+    tmp.replace(path)
+
+
+def download_dataset(root, dataset, entries, workers, passes):
+    """Continue after individual failures, then retry only failed files."""
+    status_dir = root / ".download_status"
+    status_dir.mkdir(exist_ok=True)
+    with (status_dir / f"{dataset}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        counts = {"verified_existing": 0, "downloaded": 0}
+        pending = sorted(entries.items())
+        errors = {}
+        status_path = status_dir / f"{dataset}.json"
+        print(f"START {dataset}: {len(entries)} signal/header files", flush=True)
+        for sweep in range(1, passes + 1):
+            failures = []
+            errors = {}
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for start in range(0, len(pending), 256):
+                    batch = pending[start:start+256]
+                    for rel, checksum, result, error in pool.map(lambda item: _attempt(root, item), batch):
+                        if result == "failed":
+                            failures.append((rel, checksum))
+                            errors[rel] = error
+                            print(f"DEFER {dataset} {rel}: {error}", flush=True)
+                        else:
+                            counts[result] += 1
+                    verified = sum(counts.values())
+                    print(f"{dataset} {verified}/{len(entries)} {counts} deferred={len(failures)} pass={sweep}", flush=True)
+                    _write_status(status_path, {"dataset": dataset, "expected_files": len(entries),
+                                                "verified_files": verified, "counts": counts,
+                                                "pass": sweep, "complete": verified == len(entries),
+                                                "failed_files": errors})
+            pending = failures
+            if not pending:
+                break
+            if sweep < passes:
+                print(f"RETRY {dataset}: {len(pending)} deferred files after 30 seconds", flush=True)
+                time.sleep(30)
+        verified = sum(counts.values())
+        if pending:
+            print(f"INCOMPLETE {dataset}: {verified}/{len(entries)} verified; {len(pending)} deferred; see {status_path}", flush=True)
+            return False
+        print(f"COMPLETE {dataset}: {verified} verified files", flush=True)
+        return True
+
+
+def download(root, datasets, workers, reuse_metadata=False, passes=2):
     root = Path(root).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    # Re-download the small release metadata to avoid trusting partial old copies.
-    for name in ("SHA256SUMS.txt", "LICENSE.txt", "RECORDS"):
-        if reuse_metadata and (root / name).is_file() and (root / name).stat().st_size:
-            print(name, "existing release metadata", flush=True)
-        else:
-            print(name, get(root, name), flush=True)
-    files = inventory((root / "SHA256SUMS.txt").read_text().splitlines(), datasets)
+    if not 1 <= passes <= 5:
+        raise ValueError("passes must be 1..5")
+    # One shared metadata writer at a time; dataset download locks are separate.
+    with (root / ".download_metadata.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for name in ("SHA256SUMS.txt", "LICENSE.txt", "RECORDS"):
+            if reuse_metadata and (root / name).is_file() and (root / name).stat().st_size:
+                print(name, "existing release metadata", flush=True)
+            else:
+                print(name, get(root, name), flush=True)
+        files = inventory((root / "SHA256SUMS.txt").read_text().splitlines(), datasets)
+    complete = True
     for dataset, entries in files.items():
-        print(f"START {dataset}: {len(entries)} signal/header files", flush=True)
-        counts = {"verified_existing": 0, "downloaded": 0}
-        items = sorted(entries.items())
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            # Limit queued work; each file is published only after hash matches.
-            for start in range(0, len(items), 256):
-                batch = items[start:start+256]
-                for result in pool.map(lambda item: get(root, *item), batch):
-                    counts[result] += 1
-                print(f"{dataset} {sum(counts.values())}/{len(items)} {counts}", flush=True)
-        print(f"COMPLETE {dataset}: {sum(counts.values())} verified files", flush=True)
-    print("ALL REQUESTED DATASETS VERIFIED", flush=True)
+        try:
+            ok = download_dataset(root, dataset, entries, workers, passes)
+        except BlockingIOError:
+            print(f"INCOMPLETE {dataset}: another process holds the download lock", flush=True)
+            ok = False
+        complete = complete and ok
+    if complete:
+        print("ALL REQUESTED DATASETS VERIFIED", flush=True)
+    else:
+        print("SOME REQUESTED DATASETS INCOMPLETE; resume to retry missing files", flush=True)
+    return complete
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
@@ -121,8 +186,10 @@ def main():
     p.add_argument("--workers", type=int, default=8, choices=range(1, 17))
     p.add_argument("--datasets", nargs="+", choices=list(EXPECTED), default=list(EXPECTED))
     p.add_argument("--reuse-metadata", action="store_true", help="Reuse previously downloaded release metadata; inventory counts are still checked")
+    p.add_argument("--passes", type=int, default=2, choices=range(1, 6), help="Retry deferred files in additional sweeps")
     args = p.parse_args()
-    download(args.out, args.datasets, args.workers, args.reuse_metadata)
+    if not download(args.out, args.datasets, args.workers, args.reuse_metadata, args.passes):
+        raise SystemExit(1)
 
 if __name__ == "__main__":
     main()
