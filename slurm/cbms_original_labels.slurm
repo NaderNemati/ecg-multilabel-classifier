@@ -25,6 +25,9 @@ else
     echo "Set ORIGINAL_LABELS_FILE to original class list or explicitly opt in to LEGACY17=1"
     exit 1
 fi
+if [[ "${EXCLUDE_CONFIRMED_FLAT_CPSC_EXTRA:-0}" == 1 ]]; then
+    args+=(--exclude-confirmed-flat-cpsc-extra)
+fi
 srun python -m cbms2027.reconstruct_original_labels \
   --root "$ECG_ROOT" --crosswalk "$ECG_ROOT/metadata/AHA_SNOMED_mapping.csv" \
   --out "$ORIGINAL_MANIFEST_OUT" "${args[@]}" --seed 123
