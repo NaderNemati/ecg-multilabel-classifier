@@ -1,0 +1,5 @@
+augmentation: star_pc_v2
+normalization: none
+loss: bce
+time_strength: 0.04
+amplitude_strength: 0.015
