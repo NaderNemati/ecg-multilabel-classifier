@@ -1,0 +1,3 @@
+augmentation: star_pc_time
+normalization: none
+loss: bce
