@@ -5,6 +5,7 @@ import numpy as np
 from scipy.signal import resample_poly
 from fractions import Fraction
 from src.dataloader.star_pc import star_pc, StarPCConfig
+from src.dataloader.star_d import star_d, StarDConfig
 
 def resample(x, fs, target_fs):
     if fs == target_fs:
@@ -66,6 +67,13 @@ def augment(x, fs, mode, rng, probability=.5, time_strength=.08, amplitude_stren
     if mode == "star":
         y, accepted = original_star(x,p,rng)
         return y, "accepted" if accepted else "peak_rejection"
+    if mode in {"star_d_time", "star_d_amplitude", "star_d_joint", "star_d_adaptive"}:
+        config = StarDConfig(
+            time_strength=0 if mode=="star_d_amplitude" else time_strength,
+            amplitude_strength=0 if mode=="star_d_time" else amplitude_strength,
+            relative_budget=.05 if mode=="star_d_adaptive" else None)
+        y, audit = star_d(x, fs, p, rng, config)
+        return y, audit["reason"]
     if mode not in {"star_pc","star_pc_time","star_pc_amplitude","star_pc_v2"}:
         raise ValueError(mode)
     c = StarPCConfig(time_strength=0 if mode=="star_pc_amplitude" else time_strength,

@@ -1,0 +1,5 @@
+augmentation: star_d_time
+normalization: none
+loss: bce
+time_strength: 0.30
+amplitude_strength: 0.05
