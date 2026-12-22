@@ -168,6 +168,75 @@ def comparison(samples,out):
         for z in ax[:,j]:grid(z)
     save(fig,out,"real_triangle_appendix")
 
+# Prespecified gain grid across the implemented triangle range. This is an
+# illustrative sensitivity analysis, not a severity-matched STAR comparison.
+HEIGHTS = (.25, .5, 1., 2., 4.)
+APEX = .5
+
+class FixedTriangleRNG:
+    """Supply deterministic, in-range values to the actual training operator."""
+    def __init__(self, apex, height):
+        self.values = iter((apex, height))
+    def random(self):
+        return 0.
+    def uniform(self, low, high):
+        value = next(self.values)
+        if not low <= value <= high:
+            raise ValueError("Gain parameters outside implementation bounds")
+        return value
+
+def gain_sensitivity(samples,out):
+    fig,ax=plt.subplots(len(HEIGHTS)+1,2,figsize=(7.1,7.8),
+                        sharex="col",layout="constrained")
+    fig2,bx=plt.subplots(2,2,figsize=(7.1,4.5),layout="constrained")
+    rows=[]
+    colors=["#7553A2","#637080",BLUE,TEAL,ORANGE]
+    for j,(x,ys,p,g,c,l,m,meta) in enumerate(samples):
+        t=np.arange(x.shape[-1])/FS
+        a=x[LEAD]
+        ax[0,j].set_title(f"{meta['category']} | prescribed gain profiles",loc="left")
+        ax[0,j].set_ylabel("Gain")
+        all_y=[]
+        for i,(h,color) in enumerate(zip(HEIGHTS,colors)):
+            gain=np.interp(np.linspace(0,1,len(t)),[0,APEX,1],[1,h,1])
+            y,status=augment(x.copy(),FS,"triangle",FixedTriangleRNG(APEX,h),probability=1.)
+            if status!="accepted" or not np.isfinite(y).all() or y.shape!=x.shape:
+                raise RuntimeError("Triangle gain sensitivity failed")
+            np.testing.assert_array_equal(y,(x*gain).astype(x.dtype))
+            all_y.append(y[LEAD])
+            ax[0,j].plot(t,gain,color=color,lw=1,label=f"{h:g}")
+            z=ax[i+1,j]
+            z.plot(t,a,color="#aab2bb",lw=.65,label="Original")
+            z.plot(t,y[LEAD],color=color,lw=.75,label="Modulated")
+            z.set_title(f"Apex gain = {h:g}",loc="left")
+            z.set_ylabel("Lead II (mV)")
+            # Fixed window around the R anchor closest to the gain apex.
+            peak=p[np.argmin(np.abs(p-APEX*(len(t)-1)))]
+            left=max(0,peak-int(.35*FS));right=min(len(t),peak+int(.5*FS))
+            bx[0,j].plot(t[left:right],y[LEAD,left:right],color=color,lw=.85,label=f"h={h:g}")
+            f,psd=welch(y[LEAD],fs=FS,nperseg=min(512,y.shape[-1]))
+            bx[1,j].plot(f,10*np.log10(np.maximum(psd,1e-14)),color=color,lw=.85,label=f"h={h:g}")
+            rows.append({"record_id":meta["record_id"],"category":meta["category"],
+                         "apex_fraction":APEX,"height":h,"lead":"II",
+                         "relative_l2_change":float(np.linalg.norm(y[LEAD]-a)/np.linalg.norm(a)),
+                         "rms_ratio":float(np.linalg.norm(y[LEAD])/np.linalg.norm(a)),
+                         "minimum_sampled_gain":float(gain.min()),"maximum_sampled_gain":float(gain.max())})
+        lo=min(v.min() for v in all_y+[a]);hi=max(v.max() for v in all_y+[a])
+        pad=.05*(hi-lo)
+        for z in ax[1:,j]:z.set_ylim(lo-pad,hi+pad)
+        ax[0,j].legend(ncol=5,loc="upper center",fontsize=6)
+        ax[1,j].legend(ncol=2,loc="upper right",fontsize=6)
+        ax[-1,j].set_xlabel("Time (s)")
+        for z in ax[:,j]:
+            z.set_xlim(0,t[-1]);grid(z)
+        bx[0,j].set(title=f"{meta['category']}: fixed anchor window",xlabel="Time (s)",ylabel="Lead II (mV)")
+        bx[1,j].set(title="Welch power spectrum",xlabel="Frequency (Hz)",ylabel="Power (dB re 1 mV²/Hz)",xlim=(0,60))
+        bx[0,j].legend(ncol=3,fontsize=6)
+        for z in bx[:,j]:grid(z)
+    save(fig,out,"triangle_gain_sensitivity")
+    save(fig2,out,"triangle_gain_spectral")
+    pd.DataFrame(rows).to_csv(out/"triangle_gain_descriptors.csv",index=False)
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest",type=Path,required=True)
@@ -181,10 +250,13 @@ def main():
     samples=[select(df,cat,a.seed) for cat in ("SR-only","AF-positive")]
     a.out.mkdir(parents=True)
     plot_single(samples[0],a.out);comparison(samples,a.out)
+    gain_sensitivity(samples,a.out)
     report={"manifest_sha256":hashlib.sha256(a.manifest.read_bytes()).hexdigest(),
         "git_commit":subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),
         "selection":"Seeded PTB-XL candidates in training folds of CV run 0; first passing fixed quality and STAR peak filters; illustration only; SR-only means repository label, not independently adjudicated normal ECG.",
-        "examples":[s[-1] for s in samples]}
+        "examples":[s[-1] for s in samples],
+        "controlled_triangle_sensitivity":{"apex_fraction":APEX,"heights":list(HEIGHTS),
+            "interpretation":"Prespecified range; two records, not severity matched to STAR; no clinical or comparative inference."}}
     (a.out/"provenance.json").write_text(json.dumps(report,indent=2))
     print(json.dumps(report,indent=2),flush=True)
 
