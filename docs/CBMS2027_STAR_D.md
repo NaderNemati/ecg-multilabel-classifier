@@ -3,6 +3,7 @@ Status: experimental engineering prototype, not a clinically validated augmentat
 
 ## Related work and novelty (targeted search, 22 Dec 2026)
 - Raghu et al., Data Augmentation for Electrocardiograms (2022), TaskAug, already uses random shared diffeomorphic temporal warping via velocity-field integration. https://proceedings.mlr.press/v174/raghu22a.html
+- Lustgarten et al., Data Augmentation for 12-Lead ECG Beat Classification (2021), retains peak times and applies equal scaling across all leads at selected peaks. https://doi.org/10.1007/s42979-021-00924-x
 - ECGAug (2021) recombines/transforms annotated QRST waves with accurate resulting fiducial annotations. https://doi.org/10.1016/j.compbiomed.2021.104408
 - ACL-ECG (2026) Physio-AUG explicitly targets rhythm/inter-lead coherence. https://doi.org/10.3390/s26031080
 - Srivastava et al., Registration of Functional Data Using Fisher-Rao Metric, arXiv:1103.3817, mathematical precedent.
