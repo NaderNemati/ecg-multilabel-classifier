@@ -48,19 +48,39 @@ def check_partition(path, expected, labels):
             f"Target mismatch: {path}")
 
 
-def compare_metrics(expected, actual, prefix="metrics", atol=1e-10):
-    for k in KEYS:
-        x, y = expected[k], actual[k]
+# Reductions of float32 probabilities can differ across CPU/GPU hosts and
+# NumPy builds. Only calibration metrics receive a float32-scale tolerance.
+# Ranking, thresholded metrics, and integer support counts remain strict.
+METRIC_ATOL = 1e-10
+CALIBRATION_ATOL = 1e-7
+
+
+def metric_tolerance(key):
+    if key in {"positive", "negative", "unknown"}:
+        return 0.0
+    if key in {"brier", "ece"} or key.endswith(("_brier", "_ece")):
+        return CALIBRATION_ATOL
+    return METRIC_ATOL
+
+
+def compare_metrics(expected, actual, prefix="metrics"):
+    def compare(key, x, y, context):
+        atol = metric_tolerance(key)
         require((x is None and y is None) or
-                (x is not None and y is not None and np.isclose(x, y, atol=atol, rtol=0)),
-                f"{prefix}: {k} differs ({x}, {y})")
+                (x is not None and y is not None and np.isfinite(x) and
+                 np.isfinite(y) and np.isclose(x, y, atol=atol, rtol=0)),
+                f"{context}: {key} differs ({x}, {y}; atol={atol})")
+
+    for key in KEYS:
+        compare(key, expected[key], actual[key], prefix)
     require(expected["valid_classes"] == actual["valid_classes"], f"{prefix}: classes differ")
+    require(set(expected["per_class"]) == set(actual["per_class"]),
+            f"{prefix}: per-class label schema differs")
     for code, row in expected["per_class"].items():
-        for k, x in row.items():
-            y = actual["per_class"][code][k]
-            require((x is None and y is None) or
-                    (x is not None and y is not None and np.isclose(x, y, atol=atol, rtol=0)),
-                    f"{prefix}: class {code} {k} differs ({x}, {y})")
+        require(set(row) == set(actual["per_class"][code]),
+                f"{prefix}: class {code} metric schema differs")
+        for key, x in row.items():
+            compare(key, x, actual["per_class"][code][key], f"{prefix}: class {code}")
 
 
 def audit_run(root, name, fold, seed, manifest_hash, df, labels):
@@ -208,7 +228,9 @@ def main():
     result={"manifest_sha256":manifest_hash,"records":len(df),"labels":labels,
             "cross_fold_group_counts":crossings,
             "unknown_identity_records":int(df.group_is_record.astype(str).str.lower().isin(["true","1"]).sum()),
-            "mode":"checkpoint_replay" if a.replay else "saved_artifact_audit","runs":[]}
+            "mode":"checkpoint_replay" if a.replay else "saved_artifact_audit","runs":[],
+            "metric_comparison_tolerances":{"calibration_absolute":CALIBRATION_ATOL,
+                "other_metrics_absolute":METRIC_ATOL,"counts_absolute":0,"relative":0}}
     if not a.replay:
         result["signals"]=audit_signals(df,a.signals_per_dataset,a.seed) if a.signals_per_dataset else {}
     configs={}
