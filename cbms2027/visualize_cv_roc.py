@@ -7,24 +7,18 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_curve, roc_auc_score, average_precision_score
 
 from .paired import read
+from .roc_layout import plot_paired_roc
 
 
 def plot_roc(panels, labels, out):
     """Five fold ROC panels plus pooled OOF; macro curve is classwise mean."""
-    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9,
-                         "pdf.fonttype": 42, "axes.spines.top": False,
-                         "axes.spines.right": False})
-    fig, axes = plt.subplots(2, 3, figsize=(11.5, 7.6), sharex=True, sharey=True)
-    colors = list(plt.get_cmap("tab20").colors)[:len(labels)]
-    class_styles = ["-" if j % 4 < 2 else "--" for j in range(len(labels))]
-    rows = []
-    for ax, (name, y, p) in zip(axes.flat, panels):
+    rows, rendered = [], {}
+    for name, y, p in panels:
         curves, aucs, aps = [], [], []
         for j, code in enumerate(labels):
             known = y[:, j] >= 0
@@ -34,7 +28,6 @@ def plot_roc(panels, labels, out):
             fpr, tpr, _ = roc_curve(t, s)
             a, ap = roc_auc_score(t, s), average_precision_score(t, s)
             curves.append((fpr, tpr)); aucs.append(a); aps.append(ap)
-            ax.plot(fpr, tpr, color=colors[j], ls=class_styles[j], lw=.9, alpha=.72)
             rows.append(dict(panel=name, label=code, records=len(y),
                              positive=int((t == 1).sum()), negative=int((t == 0).sum()),
                              auroc=float(a), ap=float(ap)))
@@ -63,32 +56,17 @@ def plot_roc(panels, labels, out):
         # Verify the curve area is the arithmetic mean of class AUROCs.
         if abs(np.sum(np.diff(macro_x) * (macro_y[1:] + macro_y[:-1]) / 2) - macro_auc) > 1e-10:
             raise ValueError(f"{name}: macro curve area mismatch")
-        ax.plot([0, 1], [0, 1], color=".6", ls=":", lw=.85)
-        ax.plot(macro_x, macro_y, color="black", ls="--", lw=1.8)
-        ax.plot(mf, mt, color="black", lw=1.8)
-        ax.set_title(f"{name}  (n = {len(y):,})", loc="left", fontweight="bold")
-        ax.text(.98, .06, f"Macro AUC = {macro_auc:.4f}\nMicro AUC = {micro_auc:.4f}",
-                ha="right", va="bottom", transform=ax.transAxes,
-                bbox=dict(facecolor="white", alpha=.92, edgecolor=".85", pad=3),
-                fontsize=8.5)
-        ax.set(xlim=(0, 1), ylim=(0, 1.015), xticks=np.linspace(0, 1, 6),
-               yticks=np.linspace(0, 1, 6))
-        ax.grid(alpha=.14, linewidth=.5)
+        rendered[name] = dict(paths=curves+[(macro_x,macro_y),(mf,mt)],
+                              auc=np.r_[aucs,macro_auc,micro_auc])
         for label, a, ap in [("macro", macro_auc, macro_ap), ("micro", micro_auc, micro_ap)]:
             rows.append(dict(panel=name, label=label, records=len(y), positive=None,
                              negative=None, auroc=float(a), ap=float(ap)))
-    fig.supxlabel("False positive rate", y=.19)
-    fig.supylabel("True positive rate", x=.025)
-    handles = [Line2D([0], [0], color="black", ls="--", lw=1.8, label="Macro-average"),
-               Line2D([0], [0], color="black", lw=1.8, label="Micro-average")]
-    handles += [Line2D([0], [0], color=c, ls=s, lw=1.5, label=code)
-                for c, s, code in zip(colors, class_styles, labels)]
-    fig.legend(handles=handles, loc="lower center", ncol=5, frameon=False,
-               bbox_to_anchor=(.5, .012), fontsize=8.5)
-    fig.subplots_adjust(left=.085, right=.985, bottom=.25, top=.96, hspace=.23, wspace=.12)
-    for ext in ("pdf", "png"):
-        fig.savefig(out / f"figure9_cv_roc.{ext}", dpi=300, bbox_inches="tight")
-    plt.close(fig)
+    plot_paired_roc(rendered,labels,out)
+    # Store aggregate empirical coordinates; no per-record data are exported.
+    np.savez_compressed(out/"figure9_empirical_curves.npz",
+        labels=np.array([*labels,"macro","micro"]), **{
+            f"{name}_{j}_{axis}":v for name,row in rendered.items()
+            for j,path in enumerate(row["paths"]) for axis,v in zip(("fpr","tpr"),path)})
     pd.DataFrame(rows).to_csv(out / "figure9_metrics.csv", index=False)
     return rows
 
