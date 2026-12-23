@@ -6,6 +6,7 @@ from scipy.signal import resample_poly
 from fractions import Fraction
 from src.dataloader.star_pc import star_pc, StarPCConfig
 from src.dataloader.star_d import star_d, StarDConfig
+from .benchmark_augment import MODES, perturb
 
 def resample(x, fs, target_fs):
     if fs == target_fs:
@@ -63,6 +64,9 @@ def augment(x, fs, mode, rng, probability=.5, time_strength=.08, amplitude_stren
         t = np.linspace(0,1,x.shape[1])
         gain = np.interp(t,[0,rng.uniform(.1,.9),1],[1,rng.uniform(.25,4),1])
         return (x*gain).astype(x.dtype), "accepted"
+    if mode in MODES:
+        strength = time_strength if MODES[mode] == "time" else amplitude_strength
+        return perturb(x, mode, strength, rng), "accepted"
     p = detect_peaks(x, fs)
     if mode == "star":
         y, accepted = original_star(x,p,rng)
