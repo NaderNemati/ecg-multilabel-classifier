@@ -12,7 +12,6 @@ import tempfile
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_curve, roc_auc_score
@@ -20,6 +19,7 @@ from sklearn.metrics import roc_curve, roc_auc_score
 from .audit_full_runs import audit_run, read_json, require, sha
 from .manifest import load_manifest
 from .metrics import scores, sigmoid
+from .roc_layout import plot_paired_roc
 
 SEEDS = (123, 456, 789)
 MODELS = {
@@ -88,45 +88,25 @@ def savefig(fig, out, stem):
     plt.close(fig)
 
 
-def plot_roc(panels, labels, out):
-    plt.rcParams.update({"font.family":"DejaVu Sans", "font.size":9,
-                         "pdf.fonttype":42, "axes.spines.top":False, "axes.spines.right":False})
-    colors = list(plt.get_cmap("tab20").colors)[:len(labels)]
-    fig, axes = plt.subplots(2, 3, figsize=(11.5, 7.6), sharex=True, sharey=True)
-    records = []
-    for ax, (panel, data) in zip(axes.flat, panels.items()):
+def plot_roc(panels, labels, out, stem="figure9_cv_roc"):
+    """Render matched seed means separately from the exact per-seed AUCs."""
+    records, rendered, arrays = [], {}, {"fpr_grid": GRID}
+    for panel, data in panels.items():
         require(len(data)==len(SEEDS), "Incomplete ROC panel")
         c = np.stack([r[0] for r in data])
         a = np.stack([r[1] for r in data])
         mean, sd = c.mean(axis=0), c.std(axis=0, ddof=1)
-        for j, code in enumerate(labels):
-            ax.plot(GRID, mean[j], color=colors[j], lw=.9, alpha=.72,
-                    ls="-" if j%4<2 else "--")
-        for j, ls in [(-2, "--"),(-1, "-")]:
-            ax.plot(GRID, mean[j], color="black", ls=ls, lw=1.6)
-            ax.fill_between(GRID, np.maximum(0,mean[j]-sd[j]), np.minimum(1,mean[j]+sd[j]),
-                            color="black", alpha=.10, linewidth=0)
-        ax.plot([0,1],[0,1], color=".6", ls=":", lw=.8)
-        ax.set_title(panel,loc="left",fontweight="bold")
-        ax.text(.98,.06, f"Macro AUC {a[:,-2].mean():.4f} ± {a[:,-2].std(ddof=1):.4f}\n"
-                f"Micro AUC {a[:,-1].mean():.4f} ± {a[:,-1].std(ddof=1):.4f}",
-                ha="right",va="bottom",transform=ax.transAxes,
-                bbox=dict(facecolor="white",alpha=.92,edgecolor=".85",pad=3),fontsize=8)
-        ax.set(xlim=(0,1),ylim=(0,1.015))
-        ax.grid(alpha=.14)
+        rendered[panel] = dict(paths=[(GRID,v) for v in mean], auc=a.mean(0),
+            auc_sd=a.std(0,ddof=1), bands={j:(GRID,np.maximum(0,mean[j]-sd[j]),
+            np.minimum(1,mean[j]+sd[j])) for j in (-2,-1)})
+        arrays[panel+"_tpr_by_seed"] = c
+        arrays[panel+"_auc_by_seed"] = a
         for si, seed in enumerate(SEEDS):
             for j, code in enumerate([*labels,"macro","micro"]):
                 records.append(dict(panel=panel,seed=seed,label=code,auc=a[si,j]))
-    handles = [Line2D([0],[0],color="black",ls="--",label="Macro-average"),
-               Line2D([0],[0],color="black",label="Micro-average")]
-    handles += [Line2D([0],[0],color=c,ls="-" if j%4<2 else "--",label=code)
-                for j,(c,code) in enumerate(zip(colors,labels))]
-    fig.legend(handles=handles,loc="lower center",ncol=5,frameon=False,bbox_to_anchor=(.5,.012))
-    fig.supxlabel("False positive rate",y=.19)
-    fig.supylabel("True positive rate",x=.025)
-    fig.subplots_adjust(left=.085,right=.985,bottom=.25,top=.96,hspace=.23,wspace=.12)
-    savefig(fig,out,"figure9_cv_roc")
-    pd.DataFrame(records).to_csv(out/"figure9_auc_by_seed.csv",index=False)
+    plot_paired_roc(rendered,labels,out,stem)
+    pd.DataFrame(records).to_csv(out/("figure9_auc_by_seed.csv" if stem=="figure9_cv_roc" else stem+"_auc_by_seed.csv"),index=False)
+    np.savez_compressed(out/(stem+"_aggregate_curves.npz"),labels=np.asarray([*labels,"macro","micro"]),seeds=np.asarray(SEEDS),**arrays)
 
 
 def plot_deltas(deltas, out):
@@ -157,7 +137,7 @@ def main():
     for group in ("native_signal_sha256","signal_sha256",["source","patient_id"]):
         require(not df.groupby(group).fold.nunique().gt(1).any(),f"Cross-fold group: {group}")
     folds, classes, pooled, pooled_classes, audits, configs = [],[],[],[],[],{}
-    panels={f"Fold {f+1}": [] for f in range(5)} | {"Pooled OOF":[]}
+    panels={method: {f"Fold {f+1}": [] for f in range(5)} | {"Pooled OOF":[]} for method in MODELS}
     for seed in SEEDS:
         for method, name in MODELS.items():
             yy,pp=[],[]
@@ -175,8 +155,7 @@ def main():
                     classes.append(base | {"label":label} | m["per_class"][label])
                 p=sigmoid(z)
                 yy.append(y);pp.append(p)
-                if method=="STAR":
-                    panels[f"Fold {fold+1}"].append(roc_data(y,p))
+                panels[method][f"Fold {fold+1}"].append(roc_data(y,p))
                 print(f"PASS {name} seed={seed} fold={fold}",flush=True)
             y,p=np.concatenate(yy),np.concatenate(pp)
             require(len(y)==len(df),"OOF length mismatch")
@@ -187,8 +166,7 @@ def main():
                 v=m["per_class"][label]
                 pooled_classes.append(dict(method=method,seed=seed,label=label,
                                            positive=v["positive"],negative=v["negative"],ap=v["ap"],auc=v["auc"]))
-            if method=="STAR":
-                panels["Pooled OOF"].append(roc_data(y,p))
+            panels[method]["Pooled OOF"].append(roc_data(y,p))
     controls=[{k:v for k,v in c.items() if k!="augmentation"} for c in configs.values()]
     require(len(audits)==45 and all(c==controls[0] for c in controls),"Confounded or incomplete runs")
     f,c,p,pc=map(pd.DataFrame,(folds,classes,pooled,pooled_classes))
@@ -216,7 +194,8 @@ def main():
                 "pooled_ap_deltas":pdeltas,"pooled_per_class_deltas":pcd}
         for name,table in tables.items():
             table.to_csv(out/f"{name}.csv",index=False)
-        plot_roc(panels,labels,out)
+        for method, method_panels in panels.items():
+            plot_roc(method_panels,labels,out,"figure9_cv_roc" if method=="STAR" else "roc_"+method.lower())
         plot_deltas(cd,out)
         report=dict(manifest_sha256=mh,records=len(df),labels=labels,seeds=SEEDS,runs=audits,
                     limitations=["Fixed repeated folds, not independent samples",
